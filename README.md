@@ -92,9 +92,22 @@ client.disconnect()
 
 For server-initiated notifications, collect `client.incomingMessages()`. The stream currently works with TCP, TLS, and QUIC; it emits each UTF-8 JSON message as received and stops polling promptly when collection is cancelled. Only one collector should be active per client.
 
+The in-development binary exchange API uses the JSON-RPC-2 revision pinned below. Rebuild the
+native libraries and bindings from that revision, opt in using `builder.binaryEnabled()` and call
+`client.exchangeBinary(bytes)`. It exchanges raw bytes over TCP, TLS or QUIC, not JSON-RPC or
+Base64. Cancelling the coroutine requests native cancellation; TCP/TLS cancellation can close
+the connection, while QUIC cancels the individual stream. The gateway ingress is experimental
+and the media player is not yet integrated, so this is not ready for deployment.
+
 The sample app records connection setup stages, operation outcomes, and full error stack traces in its **Connection and error log** panel and standard output. Certificate contents and passphrases are not included in the log.
 
 Для повідомлень, ініційованих сервером, збирайте `client.incomingMessages()`. Потік наразі працює з TCP, TLS і QUIC, передає кожне UTF-8 JSON-повідомлення та швидко зупиняється після скасування збору. Для кожного клієнта має бути не більше одного активного збирача.
+
+API бінарного обміну перебуває в розробці й використовує зафіксовану нижче ревізію JSON-RPC-2.
+Перезберіть нативні бібліотеки та прив'язки з цієї ревізії, увімкніть `builder.binaryEnabled()` і викликайте
+`client.exchangeBinary(bytes)`. Передаються сирі байти через TCP, TLS або QUIC, а не JSON-RPC чи
+Base64. Скасування корутини передається нативному запиту: TCP/TLS можуть закрити з'єднання,
+QUIC скасовує окремий потік. Вхід шлюзу експериментальний, а медіаплеєр ще не інтегрований, тому розгортати це не можна.
 
 ## Connection monitoring and recovery
 
@@ -107,11 +120,11 @@ Each periodic ping and each restore attempt has a deadline equal to the configur
 In **Runtime controls**, **Log every periodic ping-pong** only controls visibility of native Ping/Pong events; it never starts a separate loop or disables recovery. Errors and recovery/reconnection events remain visible regardless of the checkbox. The panel retains the latest 500 entries. The native log buffer retains 512 entries and reports any overflow when drained. `client.takeLivenessLog()` drains these events without sending network traffic.
 
 Native recovery, logging, bounded lifecycle, and incoming-message APIs are included in
-upstream JSON-RPC-2 commit `af8d04dbbaee05fa1514caa07a37808d5973d100`, pinned by
+upstream JSON-RPC-2 commit `eb0afcc5b6789bc60a79405d04d593f486a04c09`, pinned by
 `scripts/build-mobile.sh`. No additional lifecycle patch is applied.
 
 Нативне відновлення, логування, API життєвого циклу з тайм-аутами та API вхідних повідомлень
-включені в коміт JSON-RPC-2 `af8d04dbbaee05fa1514caa07a37808d5973d100`, зафіксований у
+включені в коміт JSON-RPC-2 `eb0afcc5b6789bc60a79405d04d593f486a04c09`, зафіксований у
 `scripts/build-mobile.sh`. Додатковий патч життєвого циклу не накладається.
 
 ### Application-owned lifecycle / Життєвий цикл під керуванням застосунку

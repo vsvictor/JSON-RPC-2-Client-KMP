@@ -34,6 +34,8 @@ class LivenessLogTest {
     }
 
     private class FakeClient : PlatformRpcClient {
+        override fun createBinaryExchange(payload: ByteArray): PlatformBinaryExchange =
+            error("Binary exchange is not expected in this test")
         var pings = 0
         var frequencyChanges = 0
         var releases = 0

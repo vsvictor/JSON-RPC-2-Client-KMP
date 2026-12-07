@@ -64,6 +64,12 @@ class NativeConnectionOptionsJsonTest {
     }
 
     @Test
+    fun binaryExchangeIsExplicitlyOptedIn() {
+        assertFalse("binaryEnabled" in options().toJson())
+        assertTrue(options().copy(binaryEnabled = true).toJson().endsWith(""","binaryEnabled":true}"""))
+    }
+
+    @Test
     fun transportWireNamesAreUnique() {
         val names = RpcTransport.entries.map { it.wireName }
         assertEquals(names.size, names.toSet().size)

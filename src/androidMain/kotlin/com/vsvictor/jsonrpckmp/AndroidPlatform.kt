@@ -1,10 +1,13 @@
 package com.vsvictor.jsonrpckmp
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineDispatcher
+import kotlinx.coroutines.Dispatchers
 import uniffi.json_rpc_2_ffi.ConnectOptions
 import uniffi.json_rpc_2_ffi.FfiTransportKind
 import uniffi.json_rpc_2_ffi.RpcClient as RustRpcClient
 import uniffi.json_rpc_2_ffi.RpcClientBuilder as RustRpcClientBuilder
+import uniffi.json_rpc_2_ffi.BinaryExchange as RustBinaryExchange
 import java.io.File
 
 private var applicationContext: Context? = null
@@ -17,6 +20,7 @@ object JsonRpcClientKmp {
 }
 
 internal actual val isIosPlatform: Boolean = false
+internal actual val binaryExchangeDispatcher: CoroutineDispatcher = Dispatchers.IO
 
 internal actual fun connectPlatform(options: NativeConnectionOptions): PlatformRpcClient {
     val ffiOptions = ConnectOptions(
@@ -41,6 +45,7 @@ internal actual fun connectPlatform(options: NativeConnectionOptions): PlatformR
     val builder = RustRpcClientBuilder(FfiTransportKind.valueOf(ffiKind), ffiOptions)
     options.caCertificatePem?.let(builder::setCaCertificatePem)
     options.connectTimeoutMillis?.let(builder::setConnectTimeoutMs)
+    if (options.binaryEnabled) builder.setBinaryEnabled(true)
     return AndroidRpcClient(builder.connect())
 }
 
@@ -54,6 +59,8 @@ internal actual fun readCertificateAsset(name: String): ByteArray {
 }
 
 private class AndroidRpcClient(private val client: RustRpcClient) : PlatformRpcClient {
+    override fun createBinaryExchange(payload: ByteArray): PlatformBinaryExchange =
+        AndroidBinaryExchange(RustBinaryExchange(client, payload))
     override fun call(method: String, paramsJson: String?) = client.call(method, paramsJson)
     override fun notify(method: String, paramsJson: String?) = client.notify(method, paramsJson)
     override fun transportPing() = client.transportPing()
@@ -68,4 +75,22 @@ private class AndroidRpcClient(private val client: RustRpcClient) : PlatformRpcC
         client.recvIncomingWithTimeout(timeoutMillis)
     override fun disconnect() = client.disconnect()
     override fun release() = client.close()
+}
+
+private class AndroidBinaryExchange(private val exchange: RustBinaryExchange) : PlatformBinaryExchange {
+    private val lock = Any()
+    private var released = false
+
+    override fun execute(): ByteArray = exchange.execute()
+
+    override fun cancel() = synchronized(lock) {
+        if (!released) exchange.cancel()
+    }
+
+    override fun release() = synchronized(lock) {
+        if (!released) {
+            released = true
+            exchange.close()
+        }
+    }
 }

@@ -72,6 +72,8 @@ class ConnectionLifecycleApiTest {
     }
 
     private class LifecycleClient(private val failure: Throwable? = null) : PlatformRpcClient {
+        override fun createBinaryExchange(payload: ByteArray): PlatformBinaryExchange =
+            error("Binary exchange is not expected in this test")
         val calls = mutableListOf<String>()
 
         override fun call(method: String, paramsJson: String?) = "{}"

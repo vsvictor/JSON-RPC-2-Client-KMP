@@ -128,6 +128,9 @@ public func jsonrpc_client_connect(
         if let connectTimeout = try unsigned(values, "connectTimeoutMs", as: UInt64.self) {
             try builder.setConnectTimeoutMs(timeoutMs: connectTimeout)
         }
+        if values["binaryEnabled"] as? Bool == true {
+            try builder.setBinaryEnabled(enabled: true)
+        }
         let client = try builder.connect()
         let retained = JsonRpcNativeClient(client)
         return Unmanaged.passRetained(retained).toOpaque()
@@ -135,6 +138,80 @@ public func jsonrpc_client_connect(
         writeError(error, to: errorOut)
         return nil
     }
+}
+
+@_cdecl("jsonrpc_binary_exchange_create")
+public func jsonrpc_binary_exchange_create(
+    _ pointer: UnsafeMutableRawPointer?,
+    _ payload: UnsafePointer<UInt8>?,
+    _ length: Int,
+    _ errorOut: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+) -> UnsafeMutableRawPointer? {
+    errorOut?.pointee = nil
+    do {
+        guard let pointer, length >= 0, length == 0 || payload != nil else {
+            throw JsonRpcBridgeError.invalidOptions("Invalid binary request")
+        }
+        let data: Data
+        if let payload, length > 0 {
+            data = Data(bytes: payload, count: length)
+        } else {
+            data = Data()
+        }
+        let exchange = try BinaryExchange(client: nativeClient(pointer).client, payload: data)
+        return Unmanaged.passRetained(exchange).toOpaque()
+    } catch {
+        writeError(error, to: errorOut)
+        return nil
+    }
+}
+
+@_cdecl("jsonrpc_binary_exchange_execute")
+public func jsonrpc_binary_exchange_execute(
+    _ pointer: UnsafeMutableRawPointer?,
+    _ dataOut: UnsafeMutablePointer<UnsafeMutablePointer<UInt8>?>?,
+    _ lengthOut: UnsafeMutablePointer<Int>?,
+    _ errorOut: UnsafeMutablePointer<UnsafeMutablePointer<CChar>?>?
+) -> Int32 {
+    dataOut?.pointee = nil
+    lengthOut?.pointee = 0
+    errorOut?.pointee = nil
+    do {
+        guard let pointer, let dataOut, let lengthOut else {
+            throw JsonRpcBridgeError.invalidOptions("Invalid binary exchange output")
+        }
+        let exchange = Unmanaged<BinaryExchange>.fromOpaque(pointer).takeUnretainedValue()
+        let data = try exchange.execute()
+        if !data.isEmpty {
+            guard let allocated = malloc(data.count) else {
+                throw JsonRpcBridgeError.invalidOptions("Unable to allocate binary response")
+            }
+            data.copyBytes(to: allocated.assumingMemoryBound(to: UInt8.self), count: data.count)
+            dataOut.pointee = allocated.assumingMemoryBound(to: UInt8.self)
+        }
+        lengthOut.pointee = data.count
+        return 0
+    } catch {
+        writeError(error, to: errorOut)
+        return -1
+    }
+}
+
+@_cdecl("jsonrpc_binary_exchange_cancel")
+public func jsonrpc_binary_exchange_cancel(_ pointer: UnsafeMutableRawPointer?) {
+    guard let pointer else { return }
+    Unmanaged<BinaryExchange>.fromOpaque(pointer).takeUnretainedValue().cancel()
+}
+
+@_cdecl("jsonrpc_binary_exchange_release")
+public func jsonrpc_binary_exchange_release(_ pointer: UnsafeMutableRawPointer?) {
+    guard let pointer else { return }
+    Unmanaged<BinaryExchange>.fromOpaque(pointer).release()
+}
+
+@_cdecl("jsonrpc_bytes_free")
+public func jsonrpc_bytes_free(_ value: UnsafeMutablePointer<UInt8>?) {
+    free(value)
 }
 
 @_cdecl("jsonrpc_client_call")

@@ -146,6 +146,8 @@ class JsonRpcClientTest {
         private val incomingSupported: Boolean = true,
         private val incoming: MutableList<String> = mutableListOf(),
     ) : PlatformRpcClient {
+        override fun createBinaryExchange(payload: ByteArray): PlatformBinaryExchange =
+            error("Binary exchange is not expected in this test")
         val calls = mutableListOf<String>()
 
         override fun call(method: String, paramsJson: String?): String {

@@ -1,10 +1,14 @@
 package com.vsvictor.jsonrpckmp
 
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.flow
 import kotlinx.coroutines.isActive
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
@@ -67,6 +71,7 @@ internal data class NativeConnectionOptions(
     val udpLiteReceiveCoverage: UShort?,
     val broker: BrokerOptions,
     val connectTimeoutMillis: ULong? = null,
+    val binaryEnabled: Boolean = false,
 ) {
     fun toJson(): String = buildString {
         append('{')
@@ -84,6 +89,9 @@ internal data class NativeConnectionOptions(
         appendNumber("brokerOperationTimeoutMs", broker.operationTimeoutMillis?.toString())
         appendNumber("brokerResponseTimeoutMs", broker.responseTimeoutMillis?.toString())
         connectTimeoutMillis?.let { appendNumber("connectTimeoutMs", it.toString()) }
+        if (binaryEnabled) {
+            append(",\"binaryEnabled\":true")
+        }
         append('}')
     }
 
@@ -121,6 +129,7 @@ internal data class NativeConnectionOptions(
 }
 
 internal interface PlatformRpcClient {
+    fun createBinaryExchange(payload: ByteArray): PlatformBinaryExchange
     fun call(method: String, paramsJson: String?): String
     fun notify(method: String, paramsJson: String?)
     fun transportPing()
@@ -136,13 +145,41 @@ internal interface PlatformRpcClient {
     fun release()
 }
 
+internal interface PlatformBinaryExchange {
+    fun execute(): ByteArray
+    fun cancel()
+    fun release()
+}
+
 internal expect fun connectPlatform(options: NativeConnectionOptions): PlatformRpcClient
+internal expect val binaryExchangeDispatcher: CoroutineDispatcher
 internal expect fun readCertificateFile(path: String): ByteArray
 internal expect fun readCertificateAsset(name: String): ByteArray
 
 class JsonRpcClient internal constructor(private val native: PlatformRpcClient) {
     private var disconnected = false
     private val lifecycleMutex = Mutex()
+
+    /**
+     * Exchanges raw bytes on the active TCP, TLS or QUIC transport. Enable this
+     * before connecting. Cancelling the coroutine requests native cancellation.
+     */
+    suspend fun exchangeBinary(payload: ByteArray): ByteArray = withContext(binaryExchangeDispatcher) {
+        val exchange = lifecycleMutex.withLock {
+            checkConnected()
+            native.createBinaryExchange(payload)
+        }
+        suspendCancellableCoroutine { continuation ->
+            continuation.invokeOnCancellation { exchange.cancel() }
+            CoroutineScope(binaryExchangeDispatcher).launch {
+                try {
+                    continuation.resumeWith(runCatching { exchange.execute() })
+                } finally {
+                    exchange.release()
+                }
+            }
+        }
+    }
 
     suspend fun call(method: String, paramsJson: String? = null): String =
         withContext(Dispatchers.Default) {
@@ -278,6 +315,7 @@ class JsonRpcClientBuilder(
     private var pingFrequencyMillis = 1000uL
     private var maxMissedPongs = 3u
     private var connectTimeoutMillis: ULong? = null
+    private var binaryEnabled = false
 
     companion object {
         fun builder(transport: RpcTransport, host: String, port: Int) =
@@ -324,6 +362,12 @@ class JsonRpcClientBuilder(
     }
 
     fun broker(options: BrokerOptions) = apply { brokerOptions = options }
+    fun binaryEnabled(enabled: Boolean = true) = apply {
+        require(!enabled || transport in setOf(RpcTransport.TCP, RpcTransport.TLS, RpcTransport.QUIC)) {
+            "Binary exchange requires TCP, TLS or QUIC"
+        }
+        binaryEnabled = enabled
+    }
     fun pingFrequency(frequencyMillis: ULong) = apply { pingFrequencyMillis = frequencyMillis }
     /**
      * Bounds name resolution and transport handshake in [connect]; the deadline
@@ -363,6 +407,7 @@ class JsonRpcClientBuilder(
                         udpLiteReceiveCoverage = udpLiteReceiveCoverage,
                         broker = brokerOptions,
                         connectTimeoutMillis = connectTimeoutMillis,
+                        binaryEnabled = binaryEnabled,
                     )
                 )
                 acquired = native
