@@ -3,7 +3,7 @@ set -euo pipefail
 
 PROJECT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 UPSTREAM_URL="https://github.com/vsvictor/JSON-RPC-2.git"
-UPSTREAM_REF="${JSON_RPC_2_REF:-eb0afcc5b6789bc60a79405d04d593f486a04c09}"
+UPSTREAM_REF="${JSON_RPC_2_REF:-7f559c6f01c7fa2db070fda09e4597ff016371cf}"
 UPSTREAM_DIR="${JSON_RPC_2_DIR:-$PROJECT_ROOT/build/upstream/JSON-RPC-2}"
 if [[ ! -f "$UPSTREAM_DIR/Cargo.toml" && -e "$UPSTREAM_DIR" ]]; then
     UPSTREAM_DIR="${UPSTREAM_DIR}-refreshed"
